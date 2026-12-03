@@ -34,6 +34,7 @@ internal class UpdateTransferRuntime(
     private var hasEnteredForeground = false
     private var launchGeneration = 0L
     private var operation: Job? = null
+    private var queuedObservation: Job? = null
     private var cancelling = false
     @Volatile private var activeTicket: String? = null
     private var settingsInFlight = false
@@ -71,14 +72,17 @@ internal class UpdateTransferRuntime(
                     presentRequest(checkNotNull(selectedRequest))
                 } else if (snapshot != null) {
                     mutableState.update { it.copy(tag = snapshot.release.tag, releaseIdentity = transferIdentity(snapshot)) }
-                    if (activeTicket != null) {
-                        if (ledger.getString("transfer_phase", null) != "enqueued") {
+                    val ticket = activeTicket
+                    if (ticket != null) {
+                        if (ledger.getString("transfer_phase", null) == "enqueued" && execution.isEnqueued(ticket)) {
+                            showQueued(ticket, downloader.initialProgress(snapshot.release))
+                        } else {
                             // Restore a checkpoint for explicit continuation; never replay an installer.
                             activeTicket = null
                             persist { remove("transfer_ticket").putString("transfer_phase", "paused") }
                             execution.cancel()
+                            paused()
                         }
-                        paused()
                     }
                     else if (ledger.getBoolean("permission_waiting", false)) reconcilePermission()
                     else if (ledger.getString("transfer_phase", null) == "paused") paused()
@@ -180,13 +184,44 @@ internal class UpdateTransferRuntime(
         val ticket = UUID.randomUUID().toString()
         persist { putString("transfer_ticket", ticket).putString("transfer_phase", "enqueued").putBoolean("permission_waiting", false) }
         activeTicket = ticket
-        val saved = downloader.savedProgress(candidate.release)
-        mutableState.update { it.copy(transfer = UpdateTransferState.Downloading(saved ?: ApkProgress(0, null, 1)), retainedProgress = saved) }
-        if (!execution.enqueue(ticket, ApkUpdateProfile.selection.select(candidate.release)?.size)) paused(text(R.string.goldy_transfer_schedule_failed))
+        val progress = downloader.initialProgress(candidate.release)
+        val enqueued = try {
+            execution.enqueue(ticket, ApkUpdateProfile.selection.select(candidate.release)?.size)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            false
+        }
+        if (!hasScheduledTicket(ticket)) return
+        if (enqueued) {
+            showQueued(ticket, progress)
+        } else {
+            activeTicket = null
+            persist { remove("transfer_ticket").putString("transfer_phase", "paused") }
+            paused(text(R.string.goldy_transfer_schedule_failed))
+        }
+    }
+
+    private fun showQueued(ticket: String, progress: ApkProgress) {
+        queuedObservation?.cancel()
+        mutableState.update {
+            it.copy(transfer = UpdateTransferState.Queued(progress), waiting = false,
+                retainedProgress = progress.takeIf { it.bytes > 0 }, message = null)
+        }
+        UpdateTransferNotifications.update(application, ticket, state.value)
+        queuedObservation = scope.launch {
+            execution.observeNetworkWait().catch { emit(false) }.collect { waitingForNetwork ->
+                val queued = state.value.transfer as? UpdateTransferState.Queued
+                if (hasScheduledTicket(ticket) && queued != null && queued.waitingForNetwork != waitingForNetwork) {
+                    mutableState.update { it.copy(transfer = queued.copy(waitingForNetwork = waitingForNetwork)) }
+                    UpdateTransferNotifications.update(application, ticket, state.value)
+                }
+            }
+        }
     }
 
     /** Only an Android execution component calls this. Auto-launch is limited to foreground completion. */
-    suspend fun runScheduledTransfer(ticket: String) = withContext(Dispatchers.Main.immediate) {
+    suspend fun runScheduledTransfer(ticket: String, requeueOnStop: Boolean = false) = withContext(Dispatchers.Main.immediate) {
         initialized.await()
         val job = currentCoroutineContext().job
         operation?.takeIf { it !== job && !it.isCompleted }?.join()
@@ -196,11 +231,12 @@ internal class UpdateTransferRuntime(
         var publishReady = false
         try {
             val candidate = UpdateTransferSnapshot.decode(checkNotNull(ledger.getString("transfer_snapshot", null)))
-            val savedProgress = downloader.savedProgress(candidate.release)
-            var previousBytes = savedProgress?.bytes ?: 0L
+            val progress = downloader.initialProgress(candidate.release)
+            var previousBytes = progress.bytes
             persist { putString("transfer_phase", "running") }
+            queuedObservation?.cancel()
             mutableState.update { it.copy(tag = candidate.release.tag, releaseIdentity = transferIdentity(candidate), waiting = false,
-                transfer = UpdateTransferState.Downloading(savedProgress ?: ApkProgress(0, ApkUpdateProfile.selection.select(candidate.release)?.size, 1)), message = null) }
+                transfer = UpdateTransferState.Downloading(progress), message = null) }
             receipt = downloader.downloadResumable(candidate.release) { progress ->
                 val restarted = progress.bytes < previousBytes
                 previousBytes = progress.bytes
@@ -215,7 +251,17 @@ internal class UpdateTransferRuntime(
             interrupted = hasScheduledTicket(ticket)
             withContext(NonCancellable) {
                 discardReceipt()
-                if (interrupted) { persist { putString("transfer_phase", "paused") }; paused() }
+                if (interrupted && hasScheduledTicket(ticket)) {
+                    val release = mutableSelection.value?.release
+                    if (requeueOnStop && release != null) {
+                        val progress = downloader.initialProgress(release)
+                        persist { putString("transfer_phase", "enqueued") }
+                        if (hasScheduledTicket(ticket)) showQueued(ticket, progress)
+                    } else {
+                        persist { putString("transfer_phase", "paused") }
+                        paused()
+                    }
+                }
             }
             throw cancel
         } catch (error: Exception) {
@@ -256,6 +302,7 @@ internal class UpdateTransferRuntime(
         if (!state.value.busy && activeTicket == null && !state.value.waiting) return@withContext
         cancelling = true
         activeTicket = null // Reject late progress and stale notification actions before cancelling the job.
+        queuedObservation?.cancel()
         try {
             persist { remove("transfer_ticket").putString("transfer_phase", "cancelled") }
             operation?.cancelAndJoin()
@@ -271,11 +318,16 @@ internal class UpdateTransferRuntime(
     fun executionFailed(ticket: String) { scope.launch {
         initialized.await()
         if (hasScheduledTicket(ticket)) {
-            try { persist { putString("transfer_phase", "paused") }; paused(text(R.string.goldy_transfer_schedule_failed)) }
+            try {
+                persist { putString("transfer_phase", "paused") }
+                paused(text(R.string.goldy_transfer_schedule_failed))
+                UpdateTransferNotifications.update(application, ticket, state.value)
+            }
             catch (_: Exception) { activeTicket = null; fail(text(R.string.goldy_update_restore_failed), null) }
         }
     } }
     private suspend fun paused(message: String = text(R.string.goldy_transfer_paused)) {
+        queuedObservation?.cancel()
         val saved = ledger.getString("transfer_snapshot", null)?.let(UpdateTransferSnapshot::decode)?.release?.let { downloader.savedProgress(it) }
         mutableState.update { it.copy(transfer = UpdateTransferState.Failed(message, UpdateAction.Download), waiting = true, message = message, retainedProgress = saved) }
     }
@@ -410,6 +462,7 @@ internal class UpdateTransferRuntime(
         }
     }
     private fun fail(message: String, retry: UpdateAction? = UpdateAction.Download) {
+        queuedObservation?.cancel()
         mutableState.update { it.copy(transfer = UpdateTransferState.Failed(message, retry), message = message, waiting = false) }
     }
     private fun text(id: Int) = application.getString(id)

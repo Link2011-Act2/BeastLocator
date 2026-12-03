@@ -6,7 +6,6 @@
     <string name="goldy_transfer_install">安装</string>
     <string name="goldy_transfer_paused">下载已中断</string>
     <string name="goldy_transfer_permission_ready">需要安装权限</string>
-    <string name="goldy_transfer_queued">正在开始下载…</string>
     <string name="goldy_transfer_restart">继续下载</string>
     <string name="goldy_transfer_restarted">正在重新下载…</string>
     <string name="goldy_transfer_schedule_failed">无法开始下载</string>

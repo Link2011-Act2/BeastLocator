@@ -6,7 +6,6 @@
     <string name="goldy_transfer_install">インストール</string>
     <string name="goldy_transfer_paused">ダウンロードが中断されました</string>
     <string name="goldy_transfer_permission_ready">インストールの許可が必要です</string>
-    <string name="goldy_transfer_queued">ダウンロードを開始しています…</string>
     <string name="goldy_transfer_restart">ダウンロードを再開</string>
     <string name="goldy_transfer_restarted">最初からダウンロードし直しています…</string>
     <string name="goldy_transfer_schedule_failed">ダウンロードを開始できませんでした</string>

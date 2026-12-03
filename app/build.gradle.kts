@@ -520,7 +520,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
-    implementation("com.github.Link2011-Act2.Goldy:gold:809dda97ab45cd28812f150697cba126c6d4d406")
+    implementation("com.github.Link2011-Act2.Goldy:gold:976309fb973f0674c96ef463d6a25fbfd952c30b")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("org.webjars.npm:leaflet:1.9.4") {
         isTransitive = false

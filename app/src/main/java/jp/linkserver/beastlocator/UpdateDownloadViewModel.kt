@@ -30,7 +30,7 @@ internal data class UpdateDownloadState(
     val retainedProgress: ApkProgress? = null,
     val preparedRequest: InstallRequest? = null
 ) {
-    val busy get() = transfer is UpdateTransferState.Downloading || transfer == UpdateTransferState.Verifying ||
+    val busy get() = transfer is UpdateTransferState.Queued || transfer is UpdateTransferState.Downloading || transfer == UpdateTransferState.Verifying ||
         transfer == UpdateTransferState.PreparingInstall
     val hasTransfer get() = requests.isNotEmpty() || tag.isNotBlank() && (busy || waiting ||
         transfer == UpdateTransferState.Ready || transfer == UpdateTransferState.PermissionRequired)

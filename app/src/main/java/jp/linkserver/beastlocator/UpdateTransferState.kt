@@ -7,6 +7,7 @@ internal enum class UpdateAction { Download, CancelDownload, Install, OpenInstal
 
 internal sealed interface UpdateTransferState {
     data object Idle : UpdateTransferState
+    data class Queued(val progress: ApkProgress, val waitingForNetwork: Boolean = false) : UpdateTransferState
     data class Downloading(val progress: ApkProgress) : UpdateTransferState
     data object Verifying : UpdateTransferState
     data object Ready : UpdateTransferState

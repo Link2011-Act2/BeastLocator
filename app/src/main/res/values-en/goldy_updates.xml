@@ -6,7 +6,6 @@
     <string name="goldy_transfer_install">Install</string>
     <string name="goldy_transfer_paused">Download interrupted.</string>
     <string name="goldy_transfer_permission_ready">Installation permission is required.</string>
-    <string name="goldy_transfer_queued">Starting download…</string>
     <string name="goldy_transfer_restart">Resume download</string>
     <string name="goldy_transfer_restarted">Downloading again from the beginning…</string>
     <string name="goldy_transfer_schedule_failed">Could not start the download.</string>

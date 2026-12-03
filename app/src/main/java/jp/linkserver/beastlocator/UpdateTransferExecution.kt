@@ -5,8 +5,6 @@ import android.app.job.*
 import android.content.*
 import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
@@ -15,22 +13,26 @@ import androidx.work.*
 import jp.linkserver.beastlocator.UpdateActivity
 import jp.linkserver.beastlocator.R
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collect
+import jp.linkserver.goldy.R as GoldR
+import jp.linkserver.goldy.observeApkDownloadNetworkWait
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.util.concurrent.TimeUnit
 
 /** Android execution belongs to the host; bytes and all APK verification remain in Gold. */
 internal interface UpdateTransferExecution {
     suspend fun enqueue(ticket: String, size: Long?): Boolean
     suspend fun cancel()
+    suspend fun isEnqueued(ticket: String): Boolean = false
+    fun observeNetworkWait(): Flow<Boolean> = emptyFlow()
 }
 
 internal class AndroidUpdateTransferExecution(private val context: Context) : UpdateTransferExecution {
     override suspend fun enqueue(ticket: String, size: Long?) = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT >= 34) {
             val extras = PersistableBundle().apply { putString(TICKET, ticket) }
-            val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, UpdateTransferJobService::class.java))
-                .setUserInitiated(true).setRequiredNetwork(network).setExtras(extras)
+                .setUserInitiated(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setExtras(extras)
                 .setEstimatedNetworkBytes(size ?: JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), 0L).build()
             scheduler(context).schedule(job) == JobScheduler.RESULT_SUCCESS
         } else {
@@ -43,6 +45,19 @@ internal class AndroidUpdateTransferExecution(private val context: Context) : Up
             true
         }
     }
+    override suspend fun isEnqueued(ticket: String) = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            scheduler(context).getPendingJob(JOB_ID)?.extras?.getString(TICKET) == ticket
+        } else {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWork(WORK_NAME)
+                .get(15, TimeUnit.SECONDS).any { !it.state.isFinished }
+        }
+    }
+
+    override fun observeNetworkWait() = if (Build.VERSION.SDK_INT >= 34) {
+        scheduler(context).observeApkDownloadNetworkWait(JOB_ID)
+    } else emptyFlow()
+
     override suspend fun cancel() = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT >= 34) scheduler(context).cancel(JOB_ID)
         else WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME).result.get(15, TimeUnit.SECONDS)
@@ -66,8 +81,18 @@ internal object UpdateTransferNotifications {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val cancel = Intent(context, UpdateTransferCancelReceiver::class.java)
             .setData(Uri.parse("glyph-apk-update://cancel/$ticket")).putExtra(AndroidUpdateTransferExecution.TICKET, ticket)
-        val progress = (state.transfer as? UpdateTransferState.Downloading)?.progress
-            ?: state.retainedProgress.takeIf { state.waiting }
+        val transfer = state.transfer
+        val progress = when (transfer) {
+            is UpdateTransferState.Queued -> transfer.progress
+            is UpdateTransferState.Downloading -> transfer.progress
+            else -> state.retainedProgress.takeIf { state.waiting }
+        }
+        val status = when (transfer) {
+            is UpdateTransferState.Queued -> context.getString(
+                if (transfer.waitingForNetwork) GoldR.string.goldy_apk_waiting_for_network else GoldR.string.goldy_apk_queued)
+            is UpdateTransferState.Downloading -> state.message ?: context.getString(GoldR.string.goldy_apk_downloading)
+            else -> state.message
+        }
         val locale = context.resources.configuration.locales[0]
         val body = when {
             progress != null -> DownloadProgressFormatter.format(progress, locale)
@@ -76,12 +101,12 @@ internal object UpdateTransferNotifications {
             state.waiting -> context.getString(R.string.goldy_transfer_paused)
             state.transfer == UpdateTransferState.Verifying -> context.getString(R.string.goldy_update_verifying)
             state.transfer == UpdateTransferState.PreparingInstall -> context.getString(R.string.goldy_update_preparing)
-            else -> state.message ?: context.getString(R.string.goldy_transfer_queued)
+            else -> status ?: context.getString(GoldR.string.goldy_apk_queued)
         }
         return Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.goldy_update)
             .setContentTitle(context.getString(R.string.goldy_transfer_title)).setContentText(body)
-            .setSubText(state.message)
+            .setSubText(status)
             .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_PROGRESS).setOngoing(state.busy || state.restoring)
             .apply {
@@ -111,13 +136,19 @@ class UpdateTransferJobService : JobService() {
         catch (_: Exception) { runtime.executionFailed(ticket); return false }
         jobs[params.jobId] = scope.launch {
             val observer = launch {
-                var last = 0L
+                var lastUpdate = 0L
+                var lastPhase: Class<*>? = null
                 runtime.state.collect { state ->
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (now-last >= 750 || !state.busy) { UpdateTransferNotifications.update(this@UpdateTransferJobService, ticket, state); last = now }
+                    val phase = state.transfer.javaClass
+                    if (phase != lastPhase || now - lastUpdate >= 750) {
+                        UpdateTransferNotifications.update(this@UpdateTransferJobService, ticket, state)
+                        lastPhase = phase
+                        lastUpdate = now
+                    }
                 }
             }
-            try { runtime.runScheduledTransfer(ticket) }
+            try { runtime.runScheduledTransfer(ticket, requeueOnStop = true) }
             finally { observer.cancel(); if (jobs[params.jobId] === currentCoroutineContext().job) jobs.remove(params.jobId) }
             UpdateTransferNotifications.update(this@UpdateTransferJobService, ticket, runtime.state.value)
             jobFinished(params, false)
@@ -150,13 +181,19 @@ class UpdateTransferWorker(context: Context, params: WorkerParameters) : Corouti
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { runtime.executionFailed(ticket); return@coroutineScope Result.failure() }
         val observer = launch {
-            var last = 0L
+            var lastUpdate = 0L
+            var lastPhase: Class<*>? = null
             runtime.state.collect { state ->
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (now-last >= 750) { setForeground(foreground(ticket, state)); last = now }
+                val phase = state.transfer.javaClass
+                if (phase != lastPhase || now - lastUpdate >= 750) {
+                    setForeground(foreground(ticket, state))
+                    lastPhase = phase
+                    lastUpdate = now
+                }
             }
         }
-        try { runtime.runScheduledTransfer(ticket); Result.success() }
+        try { runtime.runScheduledTransfer(ticket, requeueOnStop = true); Result.success() }
         finally { observer.cancel() }
     }
 }

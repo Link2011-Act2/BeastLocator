@@ -141,10 +141,19 @@ class UpdateActivity : AppCompatActivity() {
         button.isEnabled = true
         nextAction = null
         when (transfer) {
+            is UpdateTransferState.Queued -> {
+                nextAction = UpdateAction.CancelDownload
+                button.setText(R.string.goldy_update_cancel_download)
+                val message = getString(
+                    if (transfer.waitingForNetwork) jp.linkserver.goldy.R.string.goldy_apk_waiting_for_network
+                    else jp.linkserver.goldy.R.string.goldy_apk_queued)
+                showProgress(transfer.progress, paused = false, message)
+            }
             is UpdateTransferState.Downloading -> {
                 nextAction = UpdateAction.CancelDownload
                 button.setText(R.string.goldy_update_cancel_download)
-                showProgress(transfer.progress, paused = false, state.message)
+                showProgress(transfer.progress, paused = false,
+                    state.message ?: getString(jp.linkserver.goldy.R.string.goldy_apk_downloading))
             }
             UpdateTransferState.Verifying, UpdateTransferState.PreparingInstall -> {
                 progress.visibility = View.VISIBLE
