@@ -30,4 +30,5 @@
     <string name="settings_open_failed">无法打开 Android 设置</string>
     <string name="goldy_update_save_failed">无法保存更新信息</string>
     <string name="goldy_update_loading">正在加载更新信息…</string>
+    <string name="goldy_update_incomplete">部分更新历史记录不可用</string>
 </resources>

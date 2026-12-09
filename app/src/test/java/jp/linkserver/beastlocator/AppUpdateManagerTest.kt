@@ -8,10 +8,11 @@ import org.junit.Test
 class AppUpdateManagerTest {
     @Test fun appProfileUsesCommonCorePolicyAndOneApk() {
         assertEquals(GitHubRepository("Link2011-Act2", "BeastLocator"), ApkUpdateProfile.repository)
-        assertEquals(UpdatePolicies.beastLocator(), ApkUpdateProfile.policy)
+        assertEquals(UpdatePolicies.Standard, ApkUpdateProfile.policy)
+        assertEquals(ChannelPolicy.InstalledTrack, ApkUpdateProfile.policy.channels)
         assertSame(VersionPolicies.Common, ApkUpdateProfile.policy.versions)
         assertSame(ApkSelectionPolicies.Single, ApkUpdateProfile.selection)
-        assertTrue(ApkUpdateProfile.policy.feed is ReleaseFeed.ListReleases)
+        assertEquals(ReleaseFeed.ListReleases(), ApkUpdateProfile.policy.feed)
     }
     @Test fun downloadConfigurationKeepsStrictBindingAndSizeLimit() {
         val config = ApkUpdateProfile.downloadConfig("1.0.0-RC1")
@@ -20,12 +21,17 @@ class AppUpdateManagerTest {
         assertEquals(256L * 1024 * 1024, config.maxBytes)
     }
     @Test fun developerOptionsAreGatedByActualInstalledChannel() {
-        for (name in listOf("1.0.0-Release", "1.0.0-RC1", "1.0.0-Beta2", "invalid"))
-            assertEquals(DeveloperOptions(), updateOptions(name, true, "0.1.0-IntDev").developer)
+        for (name in listOf(
+            "1.0.0-Release", "1.0.0-RC1", "1.0.0-Beta2", "invalid",
+            "1.0-Release+intdev", "2.0-Stable-IntDev", "2.0-Release-beta"
+        ))
+            assertEquals(DeveloperOptions(), updateOptions(name, true, "0.1.0-IntDev", ignoreCheckInterval = true, ignoreIgnoredVersions = true).developer)
     }
-    @Test fun intDevPreviewPreservesVersionOverrideWithoutChangingApkBinding() {
-        val options = updateOptions("1.0.0-IntDev_rev3", true, " 0.1.0-IntDev ")
+    @Test fun intDevPreviewPreservesAllFourIndependentOptionsWithoutChangingApkBinding() {
+        val options = updateOptions("1.0.0-IntDev_rev3", true, " 0.1.0-IntDev ", ignoreCheckInterval = true, ignoreIgnoredVersions = true)
         assertTrue(options.developer.ignoreVersionComparison)
+        assertTrue(options.developer.ignoreCheckInterval)
+        assertTrue(options.developer.ignoreIgnoredVersions)
         assertEquals("0.1.0-IntDev", options.developer.currentVersionOverride)
         assertSame(ApkVersionBindings.Published, ApkUpdateProfile.downloadConfig("1.0.0-IntDev_rev3").versionBinding)
     }

@@ -246,8 +246,12 @@
     <string name="debug_allow_mock_location_title">允许模拟位置</string>
     <string name="debug_allow_mock_location_help">将 Fake Traveler 等应用提供的模拟位置用于距离显示和到达判定。仅在开发版本中可用。</string>
     <string name="debug_update_testing_title">更新测试</string>
-    <string name="debug_update_show_latest_title">始终显示最新更新</string>
-    <string name="debug_update_show_latest_help">无论当前版本如何，均显示最新更新。</string>
+    <string name="debug_update_show_latest_title">忽略版本比较</string>
+    <string name="debug_update_show_latest_help">即使版本相同或更旧，也允许将符合条件的最高版本作为更新候选。</string>
+    <string name="debug_update_ignore_interval_title">忽略自动检查间隔</string>
+    <string name="debug_update_ignore_interval_help">自动检查时忽略缓存有效期（不会绕过速率限制）。</string>
+    <string name="debug_update_ignore_ignored_title">通知已忽略的版本</string>
+    <string name="debug_update_ignore_ignored_help">将已设置为忽略的版本也包含在更新通知候选内。</string>
     <string name="debug_update_current_version_title">用于比较的当前版本</string>
     <string name="debug_update_current_version_help">留空时使用实际版本（%1$s）。</string>
     <string name="debug_show_reached">将当前会话设为已到达</string>
@@ -272,4 +276,6 @@
     <string name="debug_destination_reset">已还原设置初始值</string>
     <string name="debug_destination_mode_default">当前值: %1$s, %2$s</string>
     <string name="debug_destination_mode_override">当前值: %1$s, %2$s</string>
+    <string name="update_no_releases">尚未发布任何版本</string>
+    <string name="update_no_eligible">此渠道暂无更新</string>
 </resources>

@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object AppUpdateManager {
     private const val PREFS = "github_release_updates"
     private const val PREVIEW = "show_latest_release_for_testing"
+    private const val IGNORE_INTERVAL = "ignore_check_interval_for_testing"
+    private const val IGNORE_IGNORED = "ignore_ignored_versions_for_testing"
     private const val OVERRIDE = "current_version_override_for_testing"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var instance: HostUpdates? = null
@@ -24,21 +26,16 @@ object AppUpdateManager {
         val isActive: Boolean get() = observing.get() && job.isActive
         fun cancel() { observing.set(false) }
     }
-    fun checkForUpdate(context: Context, force: Boolean = false, onResult: (Result<UpdateCandidate?>) -> Unit): Operation {
+    fun checkForUpdate(context: Context, force: Boolean = false, onResult: (CheckOutcome) -> Unit): Operation {
         val app = context.applicationContext
         val observing = AtomicBoolean(true)
         val job = scope.launch {
             // Deliver cached outcomes after the caller has stored its operation handle.
             yield()
             val result = try {
-                val host = host(app)
-                when (val outcome = host.check(force)) {
-                    is CheckOutcome.Failure -> Result.failure(IllegalStateException(outcome.error.toString()))
-                    else -> Result.success(if (force) host.engine.state.value.availableUpdate else
-                        host.engine.state.value.notificationUpdate.takeIf { host.engine.state.value.showBanner })
-                }
+                host(app).check(force)
             } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { Result.failure(error) }
+            catch (_: Exception) { CheckOutcome.Failure(GoldyError.Storage) }
             try { if (observing.get()) onResult(result) }
             catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) { AppDiagnostics.warn("updater_callback_failed", error = error) }
@@ -54,9 +51,9 @@ object AppUpdateManager {
         engine.hideBanner()
         withContext(Dispatchers.IO) { kotlin.check(hostPrefs.edit().putString("hidden_banner_tag", tag).commit()) }
     }
-    private fun command(context: Context, action: suspend HostUpdates.() -> Unit) {
+    private fun command(context: Context, action: suspend HostUpdates.() -> Unit): Job {
         val app = context.applicationContext
-        scope.launch {
+        return scope.launch {
             yield()
             try { host(app).action() }
             catch (cancel: CancellationException) { throw cancel }
@@ -66,11 +63,27 @@ object AppUpdateManager {
             }
         }
     }
+    private var refreshJob: Job? = null
+    private fun settingsChanged(context: Context) {
+        refreshJob?.cancel()
+        refreshJob = command(context) { initialize(); syncOptions() }
+    }
     private fun preferences(context: Context) = context.getSharedPreferences(PREFS, 0)
     private fun developer(context: Context) = VersionPolicies.Common.channel(installedVersionName(context)) == jp.linkserver.goldy.ReleaseChannel.IntDev
     fun isShowLatestReleaseForTestingEnabled(context: Context): Boolean = developer(context) && preferences(context).getBoolean(PREVIEW, false)
     fun setShowLatestReleaseForTestingEnabled(context: Context, enabled: Boolean) {
         preferences(context).edit().putBoolean(PREVIEW, enabled && developer(context)).apply()
+        settingsChanged(context)
+    }
+    fun isUpdateCheckIntervalIgnoredForTesting(context: Context): Boolean = developer(context) && preferences(context).getBoolean(IGNORE_INTERVAL, false)
+    fun setUpdateCheckIntervalIgnoredForTesting(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(IGNORE_INTERVAL, enabled && developer(context)).apply()
+        settingsChanged(context)
+    }
+    fun isIgnoredVersionsBypassedForTesting(context: Context): Boolean = developer(context) && preferences(context).getBoolean(IGNORE_IGNORED, false)
+    fun setIgnoredVersionsBypassedForTesting(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(IGNORE_IGNORED, enabled && developer(context)).apply()
+        settingsChanged(context)
     }
     fun getUpdateCurrentVersionOverrideForTesting(context: Context): String =
         if (developer(context)) preferences(context).getString(OVERRIDE, "").orEmpty() else ""
@@ -78,14 +91,15 @@ object AppUpdateManager {
         preferences(context).edit().apply {
             if (developer(context) && override.isNotBlank()) putString(OVERRIDE, override.trim()) else remove(OVERRIDE)
         }.apply()
+        settingsChanged(context)
     }
 
     internal class HostUpdates(private val app: Context,
-        private val store: UpdateStateStore = UpdateStateStores.preferences(app, ApkUpdateProfile.repository)) {
+        private val store: UpdateStateStore = UpdateStateStores.preferences(app, ApkUpdateProfile.repository),
+        val engine: Goldy = Goldy.create(app, GoldyConfig(ApkUpdateProfile.repository, ApkUpdateProfile.policy,
+            userAgent = "BeastLocator/${installedVersionName(app)}"), store)) {
         private val legacy = preferences(app)
         val hostPrefs = app.getSharedPreferences("goldy_host_updates", 0)
-        val engine = Goldy.create(app, GoldyConfig(ApkUpdateProfile.repository, ApkUpdateProfile.policy,
-            userAgent = "BeastLocator/${installedVersionName(app)}"), store)
         private val gate = Mutex()
         private var initialized = false
         suspend fun initialize() = gate.withLock {
@@ -106,10 +120,17 @@ object AppUpdateManager {
                 initialized = true
             }
         }
-        private fun options() = updateOptions(installedVersionName(app), legacy.getBoolean(PREVIEW, false), legacy.getString(OVERRIDE, null))
+        private fun options() = updateOptions(
+            installed = installedVersionName(app),
+            preview = legacy.getBoolean(PREVIEW, false),
+            override = legacy.getString(OVERRIDE, null),
+            ignoreCheckInterval = legacy.getBoolean(IGNORE_INTERVAL, false),
+            ignoreIgnoredVersions = legacy.getBoolean(IGNORE_IGNORED, false)
+        )
+        suspend fun syncOptions() = gate.withLock { engine.updateOptions(options()) }
         suspend fun check(manual: Boolean): CheckOutcome {
             initialize()
-            engine.updateOptions(options())
+            syncOptions()
             val result = engine.check(if (manual) CheckTrigger.Manual else CheckTrigger.Automatic)
             if (hostPrefs.getString("hidden_banner_tag", null)?.equals(engine.state.value.notificationUpdate?.release?.tag, true) == true) engine.hideBanner()
             return result

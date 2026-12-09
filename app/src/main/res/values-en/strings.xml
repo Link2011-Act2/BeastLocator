@@ -247,8 +247,12 @@
     <string name="debug_allow_mock_location_title">Allow mock locations</string>
     <string name="debug_allow_mock_location_help">Use simulated locations from apps such as Fake Traveler for distance display and arrival detection. Available only in development versions.</string>
     <string name="debug_update_testing_title">Update Testing</string>
-    <string name="debug_update_show_latest_title">Always show the latest update</string>
-    <string name="debug_update_show_latest_help">Show the latest update regardless of the current version.</string>
+    <string name="debug_update_show_latest_title">Ignore version comparison</string>
+    <string name="debug_update_show_latest_help">Allow the highest eligible release to be selected even when it is not newer.</string>
+    <string name="debug_update_ignore_interval_title">Ignore check interval</string>
+    <string name="debug_update_ignore_interval_help">Ignore the automatic check cache interval without bypassing rate limits.</string>
+    <string name="debug_update_ignore_ignored_title">Notify ignored versions</string>
+    <string name="debug_update_ignore_ignored_help">Include versions marked as ignored in update notifications.</string>
     <string name="debug_update_current_version_title">Current version used for comparison</string>
     <string name="debug_update_current_version_help">Leave blank to use the actual version (%1$s).</string>
     <string name="debug_show_reached">Mark session as Arrived</string>
@@ -273,4 +277,6 @@
     <string name="debug_destination_reset">Settings reset to default.</string>
     <string name="debug_destination_mode_default">Current: %1$s, %2$s</string>
     <string name="debug_destination_mode_override">Current: %1$s, %2$s</string>
+    <string name="update_no_releases">No releases have been published yet.</string>
+    <string name="update_no_eligible">No releases match this update channel.</string>
 </resources>

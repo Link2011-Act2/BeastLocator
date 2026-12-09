@@ -69,11 +69,12 @@ class AboutActivity : AppCompatActivity() {
                             setText(if (canOpen) R.string.goldy_update_view else R.string.about_check_update_button)
                         }
                         findViewById<TextView>(R.id.aboutUpdateNotesText).apply {
-                            when {
-                                state.checking -> setText(R.string.update_checking)
-                                state.lastOutcome is jp.linkserver.goldy.CheckOutcome.Failure -> setText(R.string.goldy_update_failed)
-                                update != null -> text = getString(R.string.update_available, update.release.tag)
-                                state.lastSuccessMillis != null -> setText(R.string.update_check_latest)
+                            val outcome = state.lastOutcome
+                            text = when {
+                                state.checking -> getString(R.string.update_checking)
+                                outcome is jp.linkserver.goldy.CheckOutcome.Available && update != null ->
+                                    getString(R.string.update_available, update.release.tag)
+                                else -> getString(outcome.checkStatusResource())
                             }
                         }
                     }
@@ -122,10 +123,7 @@ class AboutActivity : AppCompatActivity() {
         updateCheckOperation = AppUpdateManager.checkForUpdate(this, force = true) { result ->
             updateCheckOperation = null
             button.isEnabled = true
-            result.onSuccess { update ->
-                button.setText(if (update != null || UpdateTransferRuntime.get(application).state.value.hasTransfer) R.string.goldy_update_view else R.string.about_check_update_button)
-                notes.text = if (update == null) getString(R.string.update_check_latest) else getString(R.string.update_available, update.release.tag)
-            }.onFailure { notes.setText(R.string.goldy_update_failed) }
+            if (result is jp.linkserver.goldy.CheckOutcome.Failure) notes.setText(R.string.goldy_update_failed)
         }
     }
     private fun resolveAppVersionInfo(): Pair<String, Int> {

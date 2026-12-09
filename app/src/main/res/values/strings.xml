@@ -252,8 +252,12 @@
     <string name="debug_allow_mock_location_title">モック位置を許可</string>
     <string name="debug_allow_mock_location_help">Fake Travelerなどの模擬位置を、距離表示と到着判定に使用します。開発版でのみ有効です。</string>
     <string name="debug_update_testing_title">アップデート確認</string>
-    <string name="debug_update_show_latest_title">最新の更新を常に表示</string>
-    <string name="debug_update_show_latest_help">現在のバージョンに関係なく、最新の更新を表示します。</string>
+    <string name="debug_update_show_latest_title">バージョン比較を無視</string>
+    <string name="debug_update_show_latest_help">同じまたは古いバージョンでも条件を満たす最高バージョンを更新候補にします。</string>
+    <string name="debug_update_ignore_interval_title">自動確認の間隔を無視</string>
+    <string name="debug_update_ignore_interval_help">自動確認時のキャッシュ有効期間を無視します（レート制限は維持されます）。</string>
+    <string name="debug_update_ignore_ignored_title">無視済みバージョンも通知</string>
+    <string name="debug_update_ignore_ignored_help">無視設定されたバージョンも更新通知の対象にします。</string>
     <string name="debug_update_current_version_title">比較用の現在バージョン</string>
     <string name="debug_update_current_version_help">空欄なら実際のバージョン（%1$s）を使います。</string>
     <string name="debug_show_reached">現在のセッションを到達とする</string>
@@ -278,5 +282,7 @@
     <string name="debug_destination_reset">設定を初期値に戻しました</string>
     <string name="debug_destination_mode_default">現在値: %1$s, %2$s</string>
     <string name="debug_destination_mode_override">現在値: %1$s, %2$s</string>
+    <string name="update_no_releases">公開されたリリースはありません</string>
+    <string name="update_no_eligible">このチャンネルの更新はありません</string>
 </resources>
 

@@ -776,6 +776,40 @@
                             android:textColor="@color/expressive_on_surface_variant"
                             android:textSize="12sp" />
 
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/debugUpdateIgnoreIntervalSwitch"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/debug_update_ignore_interval_title"
+                            android:textColor="@color/expressive_on_surface"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="@string/debug_update_ignore_interval_help"
+                            android:textColor="@color/expressive_on_surface_variant"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/debugUpdateIgnoreIgnoredSwitch"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/debug_update_ignore_ignored_title"
+                            android:textColor="@color/expressive_on_surface"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif"
+                            android:text="@string/debug_update_ignore_ignored_help"
+                            android:textColor="@color/expressive_on_surface_variant"
+                            android:textSize="12sp" />
+
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

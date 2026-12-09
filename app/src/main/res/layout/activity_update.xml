@@ -171,6 +171,17 @@
             </LinearLayout>
 
             <TextView
+                android:id="@+id/updateIncompleteHistoryText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="sans-serif"
+                android:text="@string/goldy_update_incomplete"
+                android:textColor="@color/expressive_on_surface_variant"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/updateAssetText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

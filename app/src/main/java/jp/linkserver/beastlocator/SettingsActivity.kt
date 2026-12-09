@@ -788,17 +788,32 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun configureIntDevUpdateTesting(currentVersionName: String) {
         val container = findViewById<LinearLayout>(R.id.debugUpdateTestingContainer)
-        val isIntDev = ReleaseChannelDetector.detect(currentVersionName) == ReleaseChannel.INTDEV
+        val isIntDev = jp.linkserver.goldy.VersionPolicies.Common.channel(currentVersionName) ==
+            jp.linkserver.goldy.ReleaseChannel.IntDev
         container.visibility = if (isIntDev) android.view.View.VISIBLE else android.view.View.GONE
         if (!isIntDev) return
 
         val showLatestSwitch =
             findViewById<MaterialSwitch>(R.id.debugUpdateShowLatestSwitch)
+        val ignoreIntervalSwitch =
+            findViewById<MaterialSwitch>(R.id.debugUpdateIgnoreIntervalSwitch)
+        val ignoreIgnoredSwitch =
+            findViewById<MaterialSwitch>(R.id.debugUpdateIgnoreIgnoredSwitch)
         val versionOverrideEdit = findViewById<EditText>(R.id.debugUpdateCurrentVersionEdit)
         showLatestSwitch.isChecked =
             AppUpdateManager.isShowLatestReleaseForTestingEnabled(this)
         showLatestSwitch.setOnCheckedChangeListener { _, enabled ->
             AppUpdateManager.setShowLatestReleaseForTestingEnabled(this, enabled)
+        }
+        ignoreIntervalSwitch.isChecked =
+            AppUpdateManager.isUpdateCheckIntervalIgnoredForTesting(this)
+        ignoreIntervalSwitch.setOnCheckedChangeListener { _, enabled ->
+            AppUpdateManager.setUpdateCheckIntervalIgnoredForTesting(this, enabled)
+        }
+        ignoreIgnoredSwitch.isChecked =
+            AppUpdateManager.isIgnoredVersionsBypassedForTesting(this)
+        ignoreIgnoredSwitch.setOnCheckedChangeListener { _, enabled ->
+            AppUpdateManager.setIgnoredVersionsBypassedForTesting(this, enabled)
         }
         versionOverrideEdit.hint = currentVersionName
         versionOverrideEdit.setText(

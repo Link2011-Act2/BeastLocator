@@ -520,7 +520,12 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
-    implementation("com.github.Link2011-Act2.Goldy:gold:976309fb973f0674c96ef463d6a25fbfd952c30b")
+    val useLocalGoldy = providers.gradleProperty("useLocalGoldy").map(String::toBoolean).getOrElse(false)
+    val goldyVersion = "12aaeb055c4007f446d1aab62deace75b5bbc39c"
+    implementation(
+        if (useLocalGoldy) "jp.linkserver.goldy:gold:0.1.0-SNAPSHOT"
+        else "com.github.Link2011-Act2.Goldy:gold:$goldyVersion"
+    )
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("org.webjars.npm:leaflet:1.9.4") {
         isTransitive = false

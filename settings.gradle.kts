@@ -25,7 +25,14 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    val useLocalGoldy = providers.gradleProperty("useLocalGoldy").map(String::toBoolean).getOrElse(false)
     repositories {
+        if (useLocalGoldy) {
+            maven {
+                url = uri("../goldy/build/consumer-repository")
+                content { includeGroup("jp.linkserver.goldy") }
+            }
+        }
         google()
         mavenCentral()
         maven("https://jitpack.io") {

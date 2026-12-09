@@ -121,7 +121,8 @@ class UpdateViewsIntegrationTest {
         @Suppress("DEPRECATION")
         val code=if(android.os.Build.VERSION.SDK_INT>=28) info.longVersionCode else info.versionCode.toLong()
         val installed=InstalledVersion(checkNotNull(info.versionName),code)
-        val release=GitHubRelease(902,"v999.0.0-Release",url="https://github.com/Link2011-Act2/BeastLocator/releases/tag/v999.0.0-Release")
+        val release=GitHubRelease(902,"v999.0.0-Release",url="https://github.com/Link2011-Act2/BeastLocator/releases/tag/v999.0.0-Release",
+            assets=listOf(GitHubAsset(9020,"beastlocator_v999.apk","https://github.com/Link2011-Act2/BeastLocator/releases/download/v999.0.0-Release/beastlocator_v999.apk",1234,null)))
         store.write(StoredUpdateState(cache=UpdateCache(ApkUpdateProfile.repository,ApkUpdateProfile.policy.id,installed,
             installed.name,false,ReleaseCatalog(listOf(release)),System.currentTimeMillis())))
         val callback=AtomicInteger()
@@ -134,18 +135,51 @@ class UpdateViewsIntegrationTest {
         assertEquals(0,callback.get())
         assertNotNull(AppUpdateManager.host(app).engine.state.value.availableUpdate)
     }
+    @Test fun detailRecheckReplacesIncompleteHistoryAndKeepsNoApkAcrossRecreation() = checkDetailRefresh(false)
+
+    @Test fun detailRecheckReplacesHistoryWhenHeaderAndCompletenessAreUnchanged() = checkDetailRefresh(true)
+
+    private fun checkDetailRefresh(initiallyComplete: Boolean) {
+        val tag = "v999.0.0-Release"
+        val url = "https://github.com/Link2011-Act2/BeastLocator/releases"
+        val release = GitHubRelease(950, tag, url = "$url/tag/$tag", assets = listOf(
+            GitHubAsset(9500, "beastlocator_v999.apk", "$url/download/$tag/beastlocator_v999.apk", 1234, null)))
+        val old = release.copy(id = 949, tag = "v998.0.0-Release", notes = "Old notes")
+        val calls = AtomicInteger()
+        val engine = Goldy.createWithSource(app, GoldyConfig(ApkUpdateProfile.repository, ApkUpdateProfile.policy), {
+            ReleaseCatalog(listOf(if (calls.incrementAndGet() == 1) release else release.copy(assets = emptyList())))
+        }, store)
+        hostField.set(null, AppUpdateManager.HostUpdates(app, store, engine))
+        val activity = ActivityScenario.launch<UpdateActivity>(UpdateActivity.createIntent(app,
+            UpdateCandidate(release, listOf(old), catalogComplete = initiallyComplete)))
+        scenario = activity
+        if (!initiallyComplete) onView(withId(R.id.updateIncompleteHistoryText)).perform(scrollTo()).check(matches(isDisplayed()))
+        onView(withId(R.id.updateIntermediateNotesSection)).perform(scrollTo()).check(matches(isDisplayed()))
+        onView(withId(R.id.updateRecheckButton)).perform(click())
+        waitFor { engine.state.value.lastOutcome is CheckOutcome.Available }
+        onView(withId(R.id.updateIncompleteHistoryText)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        onView(withId(R.id.updateIntermediateNotesSection)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        onView(withId(R.id.updateRecheckButton)).perform(click())
+        waitFor { engine.state.value.lastOutcome is CheckOutcome.NoCompatibleApk }
+        onView(withId(R.id.updateStatusText)).check(matches(withText(R.string.goldy_update_no_apk)))
+        activity.recreate()
+        onView(withId(R.id.updateStatusText)).check(matches(withText(R.string.goldy_update_no_apk)))
+        assertEquals(2, calls.get())
+    }
     @Test fun releaseNotesAndExpandableHistoryRemainViewsAfterRecreation() {
         val release=GitHubRelease(900,"v999.0.0-Release",notes="Latest release notes",
             url="https://github.com/Link2011-Act2/BeastLocator/releases/tag/v999.0.0-Release")
         val older=release.copy(id=899,tag="v998.0.0-RC1",notes="Earlier release notes",
             url="https://github.com/Link2011-Act2/BeastLocator/releases/tag/v998.0.0-RC1")
-        val activity=ActivityScenario.launch<UpdateActivity>(UpdateActivity.createIntent(app,UpdateCandidate(release,listOf(older))))
+        val activity=ActivityScenario.launch<UpdateActivity>(UpdateActivity.createIntent(app,UpdateCandidate(release,listOf(older),catalogComplete=false)))
         scenario=activity
         onView(withId(R.id.updateTagText)).check(matches(withText(release.tag)))
         onView(withId(R.id.updateReleaseNotesText)).check(matches(withText("Latest release notes")))
+        onView(withId(R.id.updateIncompleteHistoryText)).perform(scrollTo()).check(matches(isDisplayed()))
         onView(withId(R.id.updateIntermediateNotesToggle)).perform(scrollTo(),click())
         onView(withId(R.id.updateIntermediateNotesText)).check(matches(isDisplayed()))
         activity.recreate()
+        onView(withId(R.id.updateIncompleteHistoryText)).perform(scrollTo()).check(matches(isDisplayed()))
         onView(withId(R.id.updateIntermediateNotesText)).perform(scrollTo()).check(matches(isDisplayed()))
         onView(withId(R.id.updateDownloadButton)).check(matches(withText(R.string.goldy_update_retry)))
     }
@@ -153,7 +187,8 @@ class UpdateViewsIntegrationTest {
         val info=app.packageManager.getPackageInfo(app.packageName,0)
         val installed=InstalledVersion(checkNotNull(info.versionName),if(android.os.Build.VERSION.SDK_INT>=28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong())
         val release=GitHubRelease(901,"v999.0.0-Release",notes="Manual access",
-            url="https://github.com/Link2011-Act2/BeastLocator/releases/tag/v999.0.0-Release")
+            url="https://github.com/Link2011-Act2/BeastLocator/releases/tag/v999.0.0-Release",
+            assets=listOf(GitHubAsset(9010,"beastlocator_v999.apk","https://github.com/Link2011-Act2/BeastLocator/releases/download/v999.0.0-Release/beastlocator_v999.apk",1234,null)))
         legacy.edit().putString("dismissed_update_tag",release.tag).commit()
         store.write(StoredUpdateState(cache=UpdateCache(ApkUpdateProfile.repository,ApkUpdateProfile.policy.id,installed,
             installed.name,false,ReleaseCatalog(listOf(release)),System.currentTimeMillis())))

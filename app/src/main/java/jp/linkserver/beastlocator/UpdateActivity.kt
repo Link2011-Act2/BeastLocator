@@ -36,6 +36,9 @@ class UpdateActivity : AppCompatActivity() {
     private var candidate: UpdateCandidate? = null
     private var nextAction: UpdateAction? = null
     private var checkOperation: AppUpdateManager.Operation? = null
+    private var checkOutcome: CheckOutcome? = null
+    private var checking = false
+    private var useIntentHistory = true
     private var expanded = false
     private var renderedHeader: Pair<UpdateCandidate?, String?>? = null
 
@@ -72,10 +75,9 @@ class UpdateActivity : AppCompatActivity() {
             try {
                 val host = AppUpdateManager.host(this@UpdateActivity)
                 host.initialize()
-                if (incoming == null) incoming = host.engine.state.value.availableUpdate
-                incoming?.let(model::selectCandidate)
-                renderedHeader = null
-                render(model.state.value)
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    host.engine.state.collect(::displayCatalog)
+                }
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) { status.setText(R.string.goldy_update_restore_failed) }
         }
@@ -91,10 +93,12 @@ class UpdateActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incoming = readCandidate(intent) ?: incoming
+        useIntentHistory = true
+        checkOutcome = null
+        incoming = readCandidate(intent)
         incoming?.let(model::selectCandidate)
         renderedHeader = null
-        render(model.state.value)
+        displayCatalog(AppUpdateManager.host(this).engine.state.value)
     }
     override fun onResume() { super.onResume(); model.onForegroundChanged(true) }
     override fun onPause() { model.onForegroundChanged(false); super.onPause() }
@@ -109,16 +113,22 @@ class UpdateActivity : AppCompatActivity() {
         status.setText(R.string.update_checking)
         checkOperation = AppUpdateManager.checkForUpdate(this, true) { result ->
             checkOperation = null
-            result.onSuccess { update ->
-                incoming = update
-                model.selectCandidate(update)
-                candidate = model.selection.value ?: incoming
-                render(model.state.value)
-            }.onFailure {
-                button.isEnabled = true
-                status.setText(R.string.goldy_update_failed)
-            }
+            val state = AppUpdateManager.host(this).engine.state.value
+            // Host preference migration can fail before Gold receives the check.
+            displayCatalog(if (result is CheckOutcome.Failure && state.lastOutcome != result)
+                state.copy(lastOutcome = result) else state)
         }
+    }
+    private fun displayCatalog(state: GoldyState) {
+        checking = state.checking
+        checkOutcome = state.lastOutcome
+        if (state.lastSuccessMillis != null) {
+            if (useIntentHistory) renderedHeader = null
+            useIntentHistory = false
+            incoming = state.availableUpdate
+            model.selectCandidate(incoming)
+        }
+        render(model.state.value)
     }
     internal fun render(state: UpdateDownloadState) {
         candidate = model.selection.value ?: incoming
@@ -136,7 +146,7 @@ class UpdateActivity : AppCompatActivity() {
         findViewById<Button>(R.id.updateCancelPausedButton).visibility =
             if (active && state.waiting && !state.restoring && transfer is UpdateTransferState.Failed)
                 View.VISIBLE else View.GONE
-        findViewById<ImageButton>(R.id.updateRecheckButton).isEnabled = !state.busy && !state.restoring
+        findViewById<ImageButton>(R.id.updateRecheckButton).isEnabled = !state.busy && !state.restoring && !checking
         button.visibility = View.VISIBLE
         button.isEnabled = true
         nextAction = null
@@ -203,8 +213,10 @@ class UpdateActivity : AppCompatActivity() {
                 val apk = selected?.release?.let(ApkUpdateProfile.selection::select)
                 nextAction = if (apk != null) UpdateAction.Download else null
                 button.setText(if (apk != null) R.string.goldy_transfer_download else R.string.goldy_update_retry)
-                status.setText(if (transfer == UpdateTransferState.Cancelled) R.string.goldy_update_cancelled else
-                    if (selected != null && apk == null) R.string.goldy_update_no_apk else R.string.goldy_update_idle)
+                button.isEnabled = apk != null || !checking
+                status.setText(if (checking) R.string.update_checking else if (transfer == UpdateTransferState.Cancelled) R.string.goldy_update_cancelled else
+                    if (selected != null && apk == null) R.string.goldy_update_no_apk
+                    else checkOutcome.checkStatusResource())
             }
         }
     }
@@ -241,11 +253,10 @@ class UpdateActivity : AppCompatActivity() {
     private fun renderHistory() {
         val selected = candidate
         val history = selected?.intermediateReleases.orEmpty()
-        val cached = runCatching { AppUpdateManager.host(this).engine.state.value.availableUpdate }
-            .getOrNull()?.takeIf { it.release.id == selected?.release?.id }?.intermediateReleases.orEmpty()
-        val notes = (history.ifEmpty { cached }).joinToString("\n\n") { "## ${it.tag}\n\n${it.notes}" }
-            .ifBlank { if (readCandidate(intent)?.release?.id == selected?.release?.id) intent.getStringExtra(HISTORY).orEmpty() else "" }
-        val count = history.ifEmpty { cached }.size.takeIf { it > 0 } ?: intent.getIntExtra(HISTORY_COUNT, 0)
+        val sameIntentCandidate = useIntentHistory && selected != null && incoming?.release?.id == selected.release.id
+        val notes = if (sameIntentCandidate) intent.getStringExtra(HISTORY).orEmpty()
+            else history.joinToString("\n\n") { "## ${it.tag}\n\n${it.notes}" }
+        val count = if (sameIntentCandidate) intent.getIntExtra(HISTORY_COUNT, 0) else history.size
         findViewById<View>(R.id.updateIntermediateNotesSection).visibility = if (notes.isNotBlank() && count > 0) View.VISIBLE else View.GONE
         val summary = resources.getQuantityString(R.plurals.update_skipped_versions_count, count, count)
         findViewById<TextView>(R.id.updateIntermediateNotesToggleText).text = summary
@@ -256,6 +267,9 @@ class UpdateActivity : AppCompatActivity() {
         findViewById<View>(R.id.updateIntermediateNotesChevron).rotation = if (expanded) 180f else 0f
         findViewById<View>(R.id.updateIntermediateNotesToggle).contentDescription = getString(
             if (expanded) R.string.update_skipped_versions_collapse else R.string.update_skipped_versions_expand, summary)
+        val catalogIncomplete = selected != null && !selected.catalogComplete
+        findViewById<View>(R.id.updateIncompleteHistoryText).visibility =
+            if (catalogIncomplete) View.VISIBLE else View.GONE
     }
     private fun channelLabel(channel: ReleaseChannel): String = getString(when (channel) {
         ReleaseChannel.INTDEV -> R.string.about_dev_channel_value_intdev
@@ -280,4 +294,14 @@ class UpdateActivity : AppCompatActivity() {
             runCatching { UpdateTransferSnapshot.decode(it, false) }.getOrNull()
         }
     }
+}
+
+internal fun CheckOutcome?.checkStatusResource(): Int = when (this) {
+    is CheckOutcome.NoCompatibleApk -> R.string.goldy_update_no_apk
+    is CheckOutcome.Incomplete -> R.string.goldy_update_incomplete
+    is CheckOutcome.Failure, is CheckOutcome.Throttled, CheckOutcome.UnsupportedVersion -> R.string.goldy_update_failed
+    CheckOutcome.UpToDate -> R.string.update_check_latest
+    CheckOutcome.NoEligibleRelease -> R.string.update_no_eligible
+    CheckOutcome.NoPublishedReleases -> R.string.update_no_releases
+    is CheckOutcome.Available, CheckOutcome.Disabled, null -> R.string.goldy_update_idle
 }

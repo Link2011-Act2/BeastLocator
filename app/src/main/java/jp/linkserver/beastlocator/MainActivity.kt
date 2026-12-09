@@ -330,17 +330,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (hasStartedAutomaticUpdateCheck) return
         hasStartedAutomaticUpdateCheck = true
         updateCheckOperation = runCatching {
-            AppUpdateManager.checkForUpdate(this) { result ->
-                updateCheckOperation = null
-                result.onSuccess { updateInfo ->
-                    if (updateInfo != null) {
-                        pendingUpdateInfo = updateInfo
-                        maybeShowUpdateBanner()
-                    }
-                }.onFailure {
-                    AppDiagnostics.warn("automatic_update_check_failed", error = it)
-                }
-            }
+            AppUpdateManager.checkForUpdate(this) { updateCheckOperation = null }
         }.onFailure {
             AppDiagnostics.warn("automatic_update_check_start_failed", error = it)
         }.getOrNull()
